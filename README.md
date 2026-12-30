@@ -1,3 +1,6 @@
+Adding info so it finds Keychron G6 HE UltraLight Wireless Mouse.
+Bus 005 Device 004: ID 3434:d05a Keychron Keychron TurboLink 8K
+
 # keychron-battery-dkms
 
 Linux kernel module for Keychron mouse battery reporting via the power_supply subsystem.
