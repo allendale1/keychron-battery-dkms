@@ -39,7 +39,9 @@
 #define USB_DEVICE_ID_KEYCHRON_M6	0xd049
 #define USB_DEVICE_ID_LEMOKEY_G1	0xd033
 #define USB_DEVICE_ID_KEYCHRON_RECV	0xd028
+#define USB_DEVICE_ID_KEYCHRON_TURBOLINK	0xd05a
 #define USB_DEVICE_ID_KEYCHRON_G4	0xd06d
+#define USB_DEVICE_ID_KEYCHRON_G6_HE	0xd09d
 
 #define KEYCHRON_REPORT_ID_CMD		0xB3
 #define KEYCHRON_REPORT_ID_RESP		0xB4
@@ -48,6 +50,7 @@
 #define KEYCHRON_BATTERY_CHARGING	BIT(7)
 #define KEYCHRON_BATTERY_LEVEL		GENMASK(6, 0)
 #define KEYCHRON_VENDOR_INTERFACE	4
+#define KEYCHRON_TURBOLINK_INTERFACE	1
 
 #define KEYCHRON_REPORT_ID_INFO		0xB5
 #define KEYCHRON_CMD_RECV_STATE		0x03
@@ -103,9 +106,12 @@ static const struct hid_device_id keychron_devices[] = {
 	  .driver_data = (kernel_ulong_t)"Keychron M6 8K" },
 	{ HID_USB_DEVICE(USB_VENDOR_ID_KEYCHRON, USB_DEVICE_ID_KEYCHRON_G4),
 	  .driver_data = (kernel_ulong_t)"Keychron G4" },
+	{ HID_USB_DEVICE(USB_VENDOR_ID_KEYCHRON, USB_DEVICE_ID_KEYCHRON_G6_HE),
+	  .driver_data = (kernel_ulong_t)"Keychron G6 HE" },
 	{ HID_USB_DEVICE(USB_VENDOR_ID_LEMOKEY, USB_DEVICE_ID_LEMOKEY_G1),
 	  .driver_data = (kernel_ulong_t)"Lemokey G1" },
 	{ HID_USB_DEVICE(USB_VENDOR_ID_KEYCHRON, USB_DEVICE_ID_KEYCHRON_RECV) },
+	{ HID_USB_DEVICE(USB_VENDOR_ID_KEYCHRON, USB_DEVICE_ID_KEYCHRON_TURBOLINK) },
 	{ HID_USB_DEVICE(USB_VENDOR_ID_LEMOKEY, USB_DEVICE_ID_KEYCHRON_RECV) },
 	{ }
 };
@@ -223,8 +229,11 @@ static int keychron_query_once(struct keychron_device *kdev, u8 *buf,
 	kdev->resp_len = 0;
 	atomic_set_release(&kdev->waiting_response, 1);
 
-	ret = hid_hw_raw_request(kdev->hdev, report_id, buf, len,
-				 HID_OUTPUT_REPORT, HID_REQ_SET_REPORT);
+	if (kdev->hdev->product == USB_DEVICE_ID_KEYCHRON_TURBOLINK)
+		ret = hid_hw_output_report(kdev->hdev, buf, len);
+	else
+		ret = hid_hw_raw_request(kdev->hdev, report_id, buf, len,
+					 HID_OUTPUT_REPORT, HID_REQ_SET_REPORT);
 	if (ret < 0)
 		goto out;
 
@@ -349,7 +358,8 @@ static int keychron_detect_model(struct keychron_device *kdev)
 	if (kdev->model_name)
 		return 0;
 
-	if (kdev->hdev->product == USB_DEVICE_ID_KEYCHRON_RECV) {
+	if (kdev->hdev->product == USB_DEVICE_ID_KEYCHRON_RECV ||
+	    kdev->hdev->product == USB_DEVICE_ID_KEYCHRON_TURBOLINK) {
 		ret = keychron_query_paired_product(kdev, &paired_device_id);
 		if (ret) {
 			hid_dbg(kdev->hdev,
@@ -488,6 +498,9 @@ static bool keychron_is_vendor_interface(struct hid_device *hdev)
 		return false;
 
 	intf = to_usb_interface(hdev->dev.parent);
+	if (hdev->product == USB_DEVICE_ID_KEYCHRON_TURBOLINK)
+		return intf->cur_altsetting->desc.bInterfaceNumber ==
+		       KEYCHRON_TURBOLINK_INTERFACE;
 	return intf->cur_altsetting->desc.bInterfaceNumber ==
 	       KEYCHRON_VENDOR_INTERFACE;
 }
@@ -529,7 +542,8 @@ static int keychron_probe(struct hid_device *hdev,
 	if (!keychron_is_vendor_interface(hdev))
 		return 0;
 
-	kdev->wired = hdev->product != USB_DEVICE_ID_KEYCHRON_RECV;
+	kdev->wired = (hdev->product != USB_DEVICE_ID_KEYCHRON_RECV &&
+		       hdev->product != USB_DEVICE_ID_KEYCHRON_TURBOLINK);
 
 	/*
 	 * Keep usbhid reading the interrupt endpoint even while nobody has
